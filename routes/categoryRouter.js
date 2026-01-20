@@ -2,12 +2,13 @@ import express from 'express';
 
 // import { protect, admin } from '../middleware/authMiddleware.js';
 import auth from '../middlewares/auth.js';
-import { categoryProductCount, createCategory, deleteCategory, getCategories, getCategoriesForAdmin, getCategoriesAdmin, getCategoriesListAdmin, getCategoryById, getCategoryPath, getChildCategories, reorderCategory, updateCategory, fixDisplayOrders } from '../controllers/categoryController.js';
+import { categoryProductCount, createCategory, deleteCategory, getCategories, getCategoriesPaginated, getCategoriesForAdmin, getCategoriesAdmin, getCategoriesListAdmin, getCategoryById, getCategoryPath, getChildCategories, reorderCategory, updateCategory, fixDisplayOrders } from '../controllers/categoryController.js';
 import { admin } from '../utils/helper.js';
 
 const categoryRouter = express.Router();
 
 categoryRouter.get('/', getCategories);    //done
+categoryRouter.get('/paginated', getCategoriesPaginated);  // New paginated endpoint with search
 categoryRouter.post('/', auth,admin, createCategory);  //done
 categoryRouter.delete('/', auth,admin, deleteCategory); //done
 categoryRouter.put('/', auth, admin, updateCategory); //done

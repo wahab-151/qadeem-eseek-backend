@@ -26,9 +26,9 @@ export const generateUploadUrl = async (fileName, fileType) => {
 
   const params = {
     Bucket: bucketName,
-    Key: `${Date.now()}-${encodeURIComponent(fileName)}`,
-    ContentType: fileType,
-    ACL: "public-read",
+    Key: `images/${Date.now()}-${encodeURIComponent(fileName)}`,
+    ContentType: fileType
+    // ACL: "public-read",
   };
   return await getSignedUrl(s3, new PutObjectCommand(params), { expiresIn: 3600 });
 };
@@ -45,7 +45,7 @@ export const generateDownloadUrl = async (fileName, fileType) => {
 
   const params = {
     Bucket: bucketName,
-    Key: `${folderPath}/${fileName}`,
+    Key: `images/${fileName}`,
   };
   return await getSignedUrl(s3, new GetObjectCommand(params), { expiresIn: 3600 });
 };
@@ -62,7 +62,7 @@ export const deleteFile = async (fileName, fileType) => {
 
     const params = {
       Bucket: bucketName,
-      Key: `${folderPath}/${fileName}`,
+      Key: `images/${folderPath}/${fileName}`,
     };
 
     const command = new DeleteObjectCommand(params);

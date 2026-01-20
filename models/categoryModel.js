@@ -23,11 +23,14 @@ const categorySchema = new mongoose.Schema(
       default: "",
     },
 
-    // slug: {
-    //   type: String,
-    //   required: true,
-    //   unique: true,
-    // },
+    slug: {
+      type: String,
+      unique: true,
+      sparse: true,
+      lowercase: true,
+      trim: true,
+      index: true,
+    },
 
     parentId: {
       type: mongoose.Schema.Types.ObjectId,
@@ -89,21 +92,21 @@ categorySchema.index({ level: 1 }); // slug index removed since unique already a
 categorySchema.index({ isDeleted: 1 }); // Keep only isDeleted index
 // Compound index to speed common queries
 categorySchema.index({ isDeleted: 1, level: 1, parentId: 1, displayOrder: 1 });
+// Note: slug already has index: true in schema definition
 
-// ✅ Optional slug generator (no slugify package)
-// categorySchema.pre("validate", function (next) {
-//   if (this.name && !this.slug) {
-//     this.slug = this.name
-//       .toLowerCase()
-//       .trim()
-//       .replace(/\s+/g, "-")      // Replace spaces with -
-//       .replace(/[^\w\-]+/g, "")  // Remove all non-word characters
-//       .replace(/\-\-+/g, "-")    // Replace multiple - with single -
-//       .replace(/^-+/, "")        // Trim - from start
-//       .replace(/-+$/, "");       // Trim - from end
-//   }
-//   next();
-// });
+// Auto-generate slug from name if not provided or if name changed
+categorySchema.pre("save", function (next) {
+  if (this.name && (!this.slug || this.isModified("name"))) {
+    this.slug = this.name
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9\s-]/g, "")  // Remove special characters
+      .replace(/\s+/g, "-")           // Replace spaces with -
+      .replace(/-+/g, "-")            // Replace multiple - with single -
+      .replace(/^-+|-+$/g, "");       // Trim - from start and end
+  }
+  next();
+});
 
 const Category = mongoose.model("Category", categorySchema);
 export default Category;

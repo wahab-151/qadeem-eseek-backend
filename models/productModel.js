@@ -133,11 +133,14 @@ const productSchema = new mongoose.Schema(
       trim: true,
     }],
 
-
-    // slug: {
-    //   type: String,
-    //   unique: true,
-    // },
+    slug: {
+      type: String,
+      unique: true,
+      sparse: true,
+      lowercase: true,
+      trim: true,
+      index: true,
+    },
 
     attributes: {
       type: mongoose.Schema.Types.Mixed,
@@ -313,11 +316,29 @@ productSchema.index(
   }
 );
 
-// Normalize SKU before save
+// Normalize SKU before save and generate slug
 productSchema.pre("save", function(next) {
   if (this.isModified("sku") && typeof this.sku === "string") {
     this.sku = this.sku.trim();
   }
+  
+  // Auto-generate slug from name if not provided or if name changed
+  if (this.name && (!this.slug || this.isModified("name"))) {
+    this.slug = this.name
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9\s-]/g, "")  // Remove special characters
+      .replace(/\s+/g, "-")           // Replace spaces with -
+      .replace(/-+/g, "-")            // Replace multiple - with single -
+      .replace(/^-+|-+$/g, "");       // Trim - from start and end
+    
+    // Add productId suffix to ensure uniqueness (cleaned of special chars)
+    if (this.productId) {
+      const cleanProductId = this.productId.toLowerCase().replace(/[^a-z0-9]/g, "");
+      this.slug = `${this.slug}-${cleanProductId}`;
+    }
+  }
+  
   next();
 });
 

@@ -135,5 +135,14 @@ const userSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+// Indexes for User queries optimization
+// Note: email already has unique: true which creates an index
+userSchema.index({ role: 1 }); // Filter users by role
+userSchema.index({ verfied: 1, role: 1 }); // Verification status with role
+userSchema.index({ assignedSalesPerson: 1 }); // Sales person assignments
+userSchema.index({ createdAt: -1 }); // Recent users
+userSchema.index({ role: 1, verfied: 1, createdAt: -1 }); // Admin dashboard queries
+userSchema.index({ stripeCustomerId: 1 }, { sparse: true }); // Stripe customer lookup
+
 const User = mongoose.model("User", userSchema);
 export default User;

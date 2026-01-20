@@ -126,5 +126,14 @@ const orderSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+// Indexes for Order queries optimization
+orderSchema.index({ user: 1, createdAt: -1 }); // User's orders sorted by date
+orderSchema.index({ status: 1, createdAt: -1 }); // Orders by status
+orderSchema.index({ paid: 1, status: 1 }); // Payment and status filtering
+orderSchema.index({ createdAt: -1 }); // Recent orders
+orderSchema.index({ isDelivered: 1, status: 1 }); // Delivery tracking
+orderSchema.index({ user: 1, status: 1 }); // User orders by status
+orderSchema.index({ 'items.product': 1 }); // Product lookup in orders
+
 const Order = mongoose.model("Order", orderSchema);
 export default Order;

@@ -755,10 +755,28 @@ export const getProduct = async (req, res, next) => {
     console.log("User from req.user:", req.user)
     console.log("User from req.body.user:", req.body?.user)
     console.log("Final user:", user)
-    const product = await Product.findById(req.params.id)
-      .populate("category", "name")
-      .populate("brand", "name logo")
-      .populate("variations", "name price pricing images");
+    
+    const identifier = req.params.id;
+    
+    // Try to find by _id first (if valid ObjectId), otherwise find by slug
+    let product;
+    const isValidObjectId = mongoose.Types.ObjectId.isValid(identifier) && 
+                            String(new mongoose.Types.ObjectId(identifier)) === identifier;
+    
+    if (isValidObjectId) {
+      product = await Product.findById(identifier)
+        .populate("category", "name")
+        .populate("brand", "name logo")
+        .populate("variations", "name price pricing images");
+    }
+    
+    // If not found by _id, try finding by slug
+    if (!product) {
+      product = await Product.findOne({ slug: identifier })
+        .populate("category", "name")
+        .populate("brand", "name logo")
+        .populate("variations", "name price pricing images");
+    }
 
     if (!product) {
       return sendResponse(res, HTTP_STATUS_404, "Product not found");
@@ -1486,6 +1504,7 @@ if (search) {
       {
         $project: {
           name: 1,
+          slug: 1,
           description: 1,
           images: 1,
           published: 1,
@@ -1646,6 +1665,7 @@ export const getSpecialProducts = async (req, res) => {
       {
         $project: {
           name: 1,
+          slug: 1,
           description: 1,
           images: 1,
           published: 1,

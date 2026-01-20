@@ -24,6 +24,7 @@ import notifyRouter from "./routes/notifyRouter.js";
 import videoRouter from "./routes/videoRouter.js";
 import blogRouter from "./routes/blogRouter.js";
 import dashboardRouter from "./routes/dashboardRouter.js";
+import { generalLimiter, authLimiter } from "./middlewares/rateLimiter.js";
 
 dotenv.config();
 
@@ -115,9 +116,33 @@ app.use(helmet({
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
-// Permissive CORS (temporary revert to unblock live)
+// CORS Configuration with whitelisted origins
+const allowedOrigins = [
+  'http://localhost:3000',
+  'http://localhost:3001',
+  'http://127.0.0.1:3000',
+  'https://www.sifrausa.com',
+  'https://sifrausa.com',
+  process.env.CLIENT_URL,
+  process.env.NEXT_PUBLIC_SITE_URL,
+].filter(Boolean); // Remove undefined/null values
+
 app.use(cors({
-  origin: true, // Reflect request Origin
+  origin: function (origin, callback) {
+    // Allow requests with no origin (mobile apps, curl, Postman, etc.)
+    if (!origin) return callback(null, true);
+    
+    // Check if origin is in allowed list
+    if (allowedOrigins.some(allowed => origin === allowed || origin.endsWith('.sifrausa.com'))) {
+      callback(null, true);
+    } else if (process.env.NODE_ENV !== 'production') {
+      // In development, allow all origins but log a warning
+      console.warn(`CORS: Allowing non-whitelisted origin in development: ${origin}`);
+      callback(null, true);
+    } else {
+      callback(new Error('Not allowed by CORS'));
+    }
+  },
   credentials: true,
   methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"],
   allowedHeaders: [
@@ -130,6 +155,15 @@ app.use(cors({
   optionsSuccessStatus: 204,
 }));
 // Preflight will be handled by the CORS middleware above; no explicit options routes
+
+// Apply general rate limiting to all API routes
+app.use('/api/', generalLimiter);
+
+// Apply stricter rate limiting to auth routes
+app.use('/api/users/login', authLimiter);
+app.use('/api/users/register', authLimiter);
+app.use('/api/users/forgot-password', authLimiter);
+app.use('/api/users/reset-password', authLimiter);
 
 // Request Logger (reduce noise in production)
 app.use((req, res, next) => {

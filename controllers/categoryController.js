@@ -156,6 +156,107 @@ export const getCategories = async (req, res) => {
   }
 };
 
+// Paginated categories list with search for public use
+export const getCategoriesPaginated = async (req, res) => {
+  try {
+    const {
+      page = 1,
+      limit = 12,
+      search = "",
+      sortBy = "displayOrder",
+      sortOrder = "asc",
+      level = 1, // Default to parent categories only
+    } = req.query;
+
+    const pageNumber = parseInt(page);
+    const pageSize = parseInt(limit);
+    const skip = (pageNumber - 1) * pageSize;
+
+    // Build filter
+    const filter = {
+      isDeleted: { $ne: true },
+      _id: { $ne: new mongoose.Types.ObjectId("68a62a1208e4173abbf49e0e") },
+      parentId: { $ne: new mongoose.Types.ObjectId("68a62a1208e4173abbf49e0e") },
+    };
+
+    // Filter by level if specified
+    if (level && level !== "all") {
+      filter.level = parseInt(level);
+    }
+
+    // Add search filter
+    if (search && search.trim()) {
+      filter.name = { $regex: search.trim(), $options: "i" };
+    }
+
+    // Build sort
+    const sort = {
+      [sortBy]: sortOrder === "desc" ? -1 : 1,
+    };
+
+    // Get total count for pagination
+    const totalCategories = await Category.countDocuments(filter);
+    const totalPages = Math.ceil(totalCategories / pageSize);
+
+    // Fetch categories with pagination
+    const categories = await Category.find(filter)
+      .select("name title image level parentId displayOrder hasChildren createdAt updatedAt")
+      .sort(sort)
+      .skip(skip)
+      .limit(pageSize)
+      .lean();
+
+    // Get product counts for each category
+    const categoriesWithCounts = await Promise.all(
+      categories.map(async (category) => {
+        // Get all descendant category IDs including the category itself
+        const descendantIds = [category._id];
+        
+        // Find all subcategories recursively
+        const findDescendants = async (parentId) => {
+          const children = await Category.find({ 
+            parentId, 
+            isDeleted: { $ne: true } 
+          }).select("_id").lean();
+          
+          for (const child of children) {
+            descendantIds.push(child._id);
+            await findDescendants(child._id);
+          }
+        };
+        
+        await findDescendants(category._id);
+
+        // Count products in this category and all subcategories
+        const productCount = await Product.countDocuments({
+          category: { $in: descendantIds },
+          published: true,
+        });
+
+        return {
+          ...category,
+          productCount,
+        };
+      })
+    );
+
+    return sendResponse(res, HTTP_STATUS_200, "Categories retrieved successfully", {
+      categories: categoriesWithCounts,
+      pagination: {
+        currentPage: pageNumber,
+        totalPages,
+        totalCategories,
+        hasNextPage: pageNumber < totalPages,
+        hasPrevPage: pageNumber > 1,
+        limit: pageSize,
+      },
+    });
+  } catch (err) {
+    console.error("Error fetching paginated categories:", err);
+    return sendResponse(res, HTTP_STATUS_500, err.message);
+  }
+};
+
 // New function for admin purposes that includes deleted categories
 export const getCategoriesForAdmin = async (req, res) => {
   try {

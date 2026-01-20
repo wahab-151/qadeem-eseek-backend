@@ -174,14 +174,21 @@ export const updateTag = async (req, res) => {
       { new: true, runValidators: true }
     );
 
-
-    // update the tag in all products
-    const products = await Product.find({ tags: existingTag.name });
-    for (const product of products) {
-      product.tags = product.tags.filter(tag => tag !== existingTag.name);
-      product.tags.push(updatedTag.name);
-      product.updatedAt = Date.now();
-      await product.save();
+    // Update the tag in all products using bulk operation (fixes N+1 query issue)
+    // Only if the tag name changed
+    if (name && name !== existingTag.name) {
+      // Use updateMany with $set and array operations for efficiency
+      await Product.updateMany(
+        { tags: existingTag.name },
+        { 
+          $set: { updatedAt: new Date() },
+          $push: { tags: updatedTag.name }
+        }
+      );
+      await Product.updateMany(
+        { tags: existingTag.name },
+        { $pull: { tags: existingTag.name } }
+      );
     }
 
     return sendResponse(res, HTTP_STATUS_200, "Tag updated successfully", updatedTag);

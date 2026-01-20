@@ -22,7 +22,9 @@
     "job:send-cart-reminders": "node scripts/send-cart-reminders.js",
     "add:indexes": "node scripts/add-indexes.js",
     "test:performance": "node scripts/performance-test.js",
-    "add:special-products-indexes": "node scripts/create-special-products-indexes.js"
+    "add:special-products-indexes": "node scripts/create-special-products-indexes.js",
+    "migrate:slugs": "node scripts/generate-slugs.js",
+    "bulk:insert": "node scripts/bulk-insert-data.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.820.0",
