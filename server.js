@@ -24,6 +24,7 @@ import notifyRouter from "./routes/notifyRouter.js";
 import videoRouter from "./routes/videoRouter.js";
 import blogRouter from "./routes/blogRouter.js";
 import dashboardRouter from "./routes/dashboardRouter.js";
+import hyperpayRouter from "./routes/hyperpayRouter.js";
 import { generalLimiter, authLimiter } from "./middlewares/rateLimiter.js";
 
 dotenv.config();
@@ -203,6 +204,7 @@ app.use("/api/webinfo", websiteInfoRouter);
 app.use("/api/videos", videoRouter);
 app.use("/api/blogs", blogRouter);
 app.use("/api/dashboard", dashboardRouter);
+app.use("/api/hyperpay", hyperpayRouter);
 
 
 

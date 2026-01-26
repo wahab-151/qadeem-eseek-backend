@@ -40,7 +40,7 @@ const orderSchema = new mongoose.Schema(
     },
     paymentMethod: {
       type: String,
-      enum: ["Cash on Delivery", "Card", "Wallet"],
+      enum: ["Cash on Delivery", "Card", "Wallet", "hyperpay"],
       default: "Card",
     },
     paymentMethodId:{
@@ -50,6 +50,23 @@ const orderSchema = new mongoose.Schema(
       paymentIntentId:{
       type: String,
       default: null,
+    },
+    // HyperPay fields
+    hyperpayCheckoutId: {
+      type: String,
+      default: null,
+    },
+    hyperpayPaymentId: {
+      type: String,
+      default: null,
+    },
+    hyperpayTransactionId: {
+      type: String,
+      default: null,
+    },
+    refundedAmount: {
+      type: Number,
+      default: 0,
     },
     cart:{
       type: mongoose.Schema.Types.ObjectId,
@@ -64,7 +81,7 @@ const orderSchema = new mongoose.Schema(
     },
     paid:{
       type:String,
-      enum:["Paid","Unpaid","Rejected","None"],
+      enum:["Paid","Unpaid","Rejected","None","Pending","Failed","Refunded","Partial Refund"],
       default:"None"
     },
        deliveredAt:{

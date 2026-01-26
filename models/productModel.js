@@ -117,6 +117,22 @@ const productSchema = new mongoose.Schema(
       default: 0,
     },
 
+    // Dimensions in centimeters for price calculation
+    width: {
+      type: Number,
+      default: null,
+    },
+
+    height: {
+      type: Number,
+      default: null,
+    },
+
+    areaSqM: {
+      type: Number,
+      default: null,
+    },
+
     sku: {
       type: String,
       default: "",

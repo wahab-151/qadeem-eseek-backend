@@ -23,6 +23,99 @@ import { triggerRestockEmails } from "./notifyController.js";
 import { parse } from "csv-parse/sync";
 import { stringify } from "csv-stringify/sync";
 
+// =====================================================
+// PRICE CALCULATION CONSTANTS & HELPER
+// =====================================================
+// Price per square meter in SAR
+const PRICE_PER_SQM = 12000;
+
+// Pricing tier percentages
+const PRICING_TIERS = {
+  Retailer: 1.0,      // 100% of calculated price
+  Wholesale: 0.85,    // 85% of retail price
+  ChainStore: 0.80,   // 80% of retail price
+  Franchise: 0.75     // 75% of retail price
+};
+
+// Cost price percentage (for calculating manufacturing cost)
+const COST_PRICE_PERCENTAGE = 0.5; // 50% of retail price
+
+/**
+ * Calculate product price based on width and height (in cm)
+ * @param {number} widthCm - Width in centimeters
+ * @param {number} heightCm - Height in centimeters
+ * @returns {object} - { price, costPrice, areaSqM, pricing }
+ */
+const calculatePriceFromDimensions = (widthCm, heightCm) => {
+  if (!widthCm || !heightCm || widthCm <= 0 || heightCm <= 0) {
+    return null;
+  }
+
+  // Convert cm to meters and calculate area
+  const widthM = widthCm / 100;
+  const heightM = heightCm / 100;
+  const areaSqM = parseFloat((widthM * heightM).toFixed(4));
+
+  // Calculate prices
+  const retailPrice = Math.round(areaSqM * PRICE_PER_SQM);
+  const costPrice = Math.round(retailPrice * COST_PRICE_PERCENTAGE);
+
+  // Calculate tier pricing
+  const pricing = {
+    Retailer: { price: Math.round(retailPrice * PRICING_TIERS.Retailer) },
+    Wholesale: { price: Math.round(retailPrice * PRICING_TIERS.Wholesale) },
+    ChainStore: { price: Math.round(retailPrice * PRICING_TIERS.ChainStore) },
+    Franchise: { price: Math.round(retailPrice * PRICING_TIERS.Franchise) }
+  };
+
+  return {
+    price: retailPrice,
+    costPrice,
+    areaSqM,
+    pricing
+  };
+};
+
+/**
+ * Generate a random 8-character alphanumeric SKU code
+ * @returns {string} - 8 character uppercase alphanumeric code (e.g., "GESX5421")
+ */
+const generateSkuCode = () => {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  let sku = '';
+  for (let i = 0; i < 8; i++) {
+    sku += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return sku;
+};
+
+/**
+ * Generate a unique SKU code that doesn't exist in the database
+ * @returns {Promise<string>} - Unique 8 character alphanumeric code
+ */
+const generateUniqueSkuCode = async () => {
+  let sku;
+  let isUnique = false;
+  let attempts = 0;
+  const maxAttempts = 10;
+
+  while (!isUnique && attempts < maxAttempts) {
+    sku = generateSkuCode();
+    const existing = await Product.findOne({ sku });
+    if (!existing) {
+      isUnique = true;
+    }
+    attempts++;
+  }
+
+  if (!isUnique) {
+    // Fallback: add timestamp to ensure uniqueness
+    sku = generateSkuCode() + Date.now().toString(36).slice(-4).toUpperCase();
+  }
+
+  return sku;
+};
+
 // Cache for checking if a text index exists on products
 let productsTextIndexAvailableCache = undefined;
 const isProductsTextIndexAvailable = async () => {
@@ -190,7 +283,9 @@ export const createProduct = async (req, res) => {
       metaTitle,
       metaDescription,
       // models, // Commented out as requested
-      displayOrder
+      displayOrder,
+      width,   // Width in cm for price calculation
+      height   // Height in cm for price calculation
     } = req.body;
 
     // 1. Basic field validations
@@ -217,14 +312,27 @@ export const createProduct = async (req, res) => {
       return sendResponse(res, HTTP_STATUS_400, "Stock quantity is required");
     }
 
-    // Validate price
-    const mainPrice = Number(price);
-    if (!mainPrice || isNaN(mainPrice) || mainPrice <= 0) {
-      return sendResponse(res, HTTP_STATUS_400, "Valid main price is required");
+    // Calculate price from dimensions if width and height are provided
+    let calculatedPricing = null;
+    let finalWidth = width ? Number(width) : null;
+    let finalHeight = height ? Number(height) : null;
+    let finalAreaSqM = null;
+
+    if (finalWidth && finalHeight) {
+      calculatedPricing = calculatePriceFromDimensions(finalWidth, finalHeight);
+      if (calculatedPricing) {
+        finalAreaSqM = calculatedPricing.areaSqM;
+      }
     }
 
-    // Validate optional costPrice
-    let finalCostPrice = undefined;
+    // Use calculated price if available, otherwise use provided price
+    const mainPrice = calculatedPricing ? calculatedPricing.price : Number(price);
+    if (!mainPrice || isNaN(mainPrice) || mainPrice <= 0) {
+      return sendResponse(res, HTTP_STATUS_400, "Valid main price is required (provide price or width/height for calculation)");
+    }
+
+    // Use calculated cost price if available, otherwise use provided costPrice
+    let finalCostPrice = calculatedPricing ? calculatedPricing.costPrice : undefined;
     if (costPrice !== undefined && costPrice !== null) {
       const parsedCost = Number(costPrice);
       if (isNaN(parsedCost) || parsedCost <= 0) {
@@ -294,32 +402,43 @@ export const createProduct = async (req, res) => {
       finalDisplayOrder = productCountInScope + 1;
     }
 
-    // 7. Prevent duplicate SKU if provided
+    // 7. Handle SKU - auto-generate if not provided, or validate if provided
+    let finalSku;
     if (normalizedSku) {
+      // Check for duplicate SKU if provided
       const existingSku = await Product.findOne({ sku: normalizedSku });
       if (existingSku) {
         return sendResponse(res, HTTP_STATUS_400, "Product with this SKU already exists");
       }
+      finalSku = normalizedSku;
+    } else {
+      // Auto-generate unique 8-digit alphanumeric SKU
+      finalSku = await generateUniqueSkuCode();
     }
 
     // 8. Create the product
+    // Use calculated pricing if available, otherwise use provided pricing
+    const finalPricing = calculatedPricing ? calculatedPricing.pricing : pricing;
+
     const newProduct = new Product({
       name,
       description,
       productId,
       price: mainPrice,
       costPrice: finalCostPrice,
-      pricing,
+      pricing: finalPricing,
       images,
       published: !!published,
       category,
       subCategory: subCategory || null,
       brand: brand || null,
       stock: Number(stock),
-      sku: normalizedSku,
+      sku: finalSku,
       tags: Array.isArray(tags) ? tags : [],
       attributes: typeof attributes === "object" ? attributes : {},
-
+      width: finalWidth,
+      height: finalHeight,
+      areaSqM: finalAreaSqM,
       isNew: !!isNew,
       featured: !!featured,
       mostPopular: !!mostPopular,
@@ -526,7 +645,9 @@ export const updateProduct = async (req, res) => {
       mostPopular,
       metaDescription,
       pricing, // tier pricing object
-      displayOrder
+      displayOrder,
+      width,   // Width in cm for price calculation
+      height   // Height in cm for price calculation
     } = req.body;
 
     console.log("Update product request:", req.body);
@@ -549,16 +670,27 @@ export const updateProduct = async (req, res) => {
       }
     }
 
-    // 3. Check for duplicate SKU only if it's changing
-    if (sku !== undefined && sku !== product.sku) {
+    // 3. Handle SKU update - check for duplicates if changing, or auto-generate if empty
+    let finalSku = undefined;
+    if (sku !== undefined) {
       const normalizedSku = typeof sku === "string" ? sku.trim() : sku;
-      const existingSku = await Product.findOne({ sku: normalizedSku });
-      if (existingSku) {
-        return sendResponse(
-          res,
-          HTTP_STATUS_400,
-          "Product with this SKU already exists"
-        );
+      
+      if (normalizedSku && normalizedSku !== product.sku) {
+        // Check for duplicate SKU if changing to a new value
+        const existingSku = await Product.findOne({ sku: normalizedSku });
+        if (existingSku) {
+          return sendResponse(
+            res,
+            HTTP_STATUS_400,
+            "Product with this SKU already exists"
+          );
+        }
+        finalSku = normalizedSku;
+      } else if (!normalizedSku && !product.sku) {
+        // Auto-generate SKU if both new and existing are empty
+        finalSku = await generateUniqueSkuCode();
+      } else if (normalizedSku) {
+        finalSku = normalizedSku;
       }
     }
 
@@ -619,23 +751,50 @@ export const updateProduct = async (req, res) => {
       (mostSold !== undefined && mostSold !== product.mostSold) ||
       (published !== undefined && published !== product.published);
 
+    // 8.6. Calculate price from dimensions if width and height are provided
+    let calculatedPricing = null;
+    let finalWidth = width !== undefined ? Number(width) : product.width;
+    let finalHeight = height !== undefined ? Number(height) : product.height;
+    let finalAreaSqM = product.areaSqM;
+
+    // Recalculate price if width or height is being updated
+    if (width !== undefined || height !== undefined) {
+      if (finalWidth && finalHeight) {
+        calculatedPricing = calculatePriceFromDimensions(finalWidth, finalHeight);
+        if (calculatedPricing) {
+          finalAreaSqM = calculatedPricing.areaSqM;
+        }
+      }
+    }
+
     // 9. Build update object
     const updateData = {
       ...(name && { name }),
       ...(description !== undefined && { description }),
-      ...(costPrice !== undefined && { costPrice }),
-      ...(price !== undefined && { price }),
-      ...(pricing && Object.keys(pricing).length > 0 && { pricing }),
+      // Use calculated pricing if dimensions changed, otherwise use provided values
+      ...(calculatedPricing ? { 
+        price: calculatedPricing.price, 
+        costPrice: calculatedPricing.costPrice,
+        pricing: calculatedPricing.pricing 
+      } : {
+        ...(costPrice !== undefined && { costPrice }),
+        ...(price !== undefined && { price }),
+        ...(pricing && Object.keys(pricing).length > 0 && { pricing }),
+      }),
       ...(images !== undefined && { images }),
       ...(published !== undefined && { published }),
       ...(category && { category }),
       ...(subCategory !== undefined && { subCategory: subCategory || null }),
       ...(brand !== undefined && { brand: brand || null }),
       ...(stock !== undefined && { stock }),
-      ...(sku !== undefined && { sku: (typeof sku === "string" ? sku.trim() : sku) }),
+      ...(finalSku !== undefined && { sku: finalSku }),
       ...(tags !== undefined && { tags }),
       ...(models !== undefined && { models }),
       ...(attributes !== undefined && { attributes }),
+      // Add width, height, areaSqM if provided
+      ...(width !== undefined && { width: finalWidth }),
+      ...(height !== undefined && { height: finalHeight }),
+      ...((width !== undefined || height !== undefined) && { areaSqM: finalAreaSqM }),
       ...(mostSold !== undefined && { mostSold }),
       ...(mostPopular !== undefined && { mostPopular }),
       ...(featured !== undefined && { featured }),
